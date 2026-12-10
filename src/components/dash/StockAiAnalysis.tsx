@@ -10,7 +10,9 @@ interface Props { code: string; name: string; onClose: () => void; }
 const sections: { key: keyof AiAnalysisResult; label: string }[] = [
   { key: "summary", label: "摘要" }, { key: "fundamentals", label: "基本面" },
   { key: "technical", label: "技术面" }, { key: "capital", label: "资金面" },
-  { key: "news", label: "新闻影响" }, { key: "risks", label: "风险因素" }, { key: "conclusion", label: "综合结论" },
+  { key: "news", label: "新闻影响" }, { key: "buyPoint", label: "参考买点" },
+  { key: "sellPoint", label: "参考卖点" }, { key: "riskControl", label: "止盈止损 / 失效条件" },
+  { key: "risks", label: "风险因素" }, { key: "conclusion", label: "综合结论" },
 ];
 
 export function StockAiAnalysis({ code, name, onClose }: Props) {
@@ -68,11 +70,12 @@ export function StockAiAnalysis({ code, name, onClose }: Props) {
           <div className="mb-3 flex items-center justify-between gap-2 rounded border border-amber-500/25 bg-amber-500/5 px-2.5 py-2"><div className="flex min-w-0 items-start gap-1.5 text-caption leading-relaxed text-amber-200/80"><AlertTriangle size={14} className="mt-0.5 shrink-0" /><span>分析仅基于当前取得的数据，不构成投资建议，也不保证收益。</span></div><button onClick={analyze} disabled={busy !== null} className="inline-flex shrink-0 items-center gap-1 rounded bg-cyan-500/15 px-2 py-1 text-caption text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50">{busy === "analyze" ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}{busy === "analyze" ? "分析中…" : "开始分析"}</button></div>
           {message && <div className="mb-3 rounded border border-db-border/50 bg-db-subtle/30 px-2.5 py-2 text-caption text-db-secondary">{message}</div>}
           {!result && !busy && <div className="py-12 text-center text-meta text-db-faint">填写并测试 AI 设置后，点击“开始分析”</div>}
-          {busy === "analyze" && <div className="py-12 text-center text-meta text-cyan-200/70">正在汇总行情、财务、资金流和新闻…</div>}
+          {busy === "analyze" && <div className="py-12 text-center text-meta text-cyan-200/70">正在汇总分时、日K、周K、均线、财报、资金流和新闻…</div>}
           {result && <div className="space-y-2">{sections.map(({ key, label }) => result[key] && <section key={key} className="rounded border border-db-border/40 bg-db-subtle/20 p-2.5"><h3 className="mb-1 text-meta font-semibold text-cyan-200">{label}</h3><p className="whitespace-pre-wrap text-body leading-relaxed text-db-secondary">{result[key]}</p></section>)}</div>}
         </div>
       </div>
     </div>
   );
 }
+
 
