@@ -6,6 +6,7 @@
 const TTL = Object.freeze({
   quotes: 30,
   minute: 30,
+  kline: 300,
   "batch-minute": 30,
   boards: 60,
   "board-stocks": 60,
@@ -566,6 +567,23 @@ async function loadStockSearch(url) {
   return results.slice(0, 10);
 }
 
+async function loadKline(url) {
+  const code = String(url.searchParams.get("code") || "").trim().toLowerCase();
+  const period = url.searchParams.get("period") === "week" ? "week" : "day";
+  const count = Math.min(Math.max(parseInt(url.searchParams.get("count") || (period === "week" ? "160" : "320"), 10) || 160, 30), 320);
+  if (!/^(sh|sz|bj)\d{6}$/.test(code)) throw Object.assign(new Error("invalid kline code"), { status: 400 });
+  const field = `qfq${period}`;
+  const value = await fetchJson(`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${code},${period},,${count},qfq`, {
+    validateJson: (v) => Array.isArray(v?.data?.[code]?.[field]) && v.data[code][field].length > 0,
+  });
+  const rows = value.data[code][field];
+  return {
+    code,
+    period,
+    points: rows.map((row) => ({ t: String(row[0] || ""), o: num(row[1]), c: num(row[2]), h: num(row[3]), l: num(row[4]), v: num(row[5]) })),
+  };
+}
+
 async function loadNews(url) {
   const page = url.searchParams.get("page") || "1";
   const size = Math.min(Math.max(parseInt(url.searchParams.get("size") || "40", 10) || 40, 1), 50);
@@ -604,6 +622,7 @@ function healthData() {
 const handlers = {
   "/api/quotes": { ttl: TTL.quotes, load: loadQuotes },
   "/api/minute": { ttl: TTL.minute, load: async (url) => loadMinute(url.searchParams.get("code") || "sh000001") },
+  "/api/kline": { ttl: TTL.kline, load: loadKline },
   "/api/batch-minute": { ttl: TTL["batch-minute"], load: loadBatchMinute },
   "/api/boards": { ttl: TTL.boards, load: loadBoards },
   "/api/board-stocks": { ttl: TTL["board-stocks"], load: loadBoardStocks },
