@@ -1,4 +1,4 @@
-import { api, type FinanceMain, type NewsItem, type Quote, type StockBoards, type StockFlow } from "@/lib/api";
+import { api, type FinanceMain, type KlineBar, type MinuteData, type NewsItem, type Quote, type StockBoards, type StockFlow } from "@/lib/api";
 
 export interface AiSettings {
   provider: string;
@@ -13,6 +13,9 @@ export interface AiAnalysisResult {
   technical: string;
   capital: string;
   news: string;
+  buyPoint: string;
+  sellPoint: string;
+  riskControl: string;
   risks: string;
   conclusion: string;
 }
@@ -24,6 +27,9 @@ export interface StockAnalysisData {
   flow: StockFlow | null;
   boards: StockBoards | null;
   news: NewsItem[];
+  minute: MinuteData | null;
+  day: KlineBar[];
+  week: KlineBar[];
 }
 
 export const AI_SETTINGS_KEY = "dash:ai-settings";
@@ -58,6 +64,36 @@ function endpoint(baseUrl: string) {
   return `${baseUrl.trim().replace(/\/+$/, "")}/chat/completions`;
 }
 
+function average(values: number[]) {
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+}
+
+function technicalSnapshot(points: KlineBar[]) {
+  const rows = points.slice(-60);
+  const closes = rows.map((item) => item.c).filter(Number.isFinite);
+  const latest = rows.at(-1);
+  const previous = rows.at(-2);
+  const ma = (size: number) => closes.length >= size ? average(closes.slice(-size)) : null;
+  const volumes = rows.map((item) => item.v).filter(Number.isFinite);
+  const avgVolume20 = average(volumes.slice(-20));
+  return {
+    count: rows.length,
+    latestDate: latest?.t || null,
+    latestClose: latest?.c || null,
+    previousClose: previous?.c || null,
+    changePct: latest && previous && previous.c ? +(((latest.c - previous.c) / previous.c) * 100).toFixed(2) : null,
+    ma5: ma(5),
+    ma20: ma(20),
+    ma60: ma(60),
+    high20: rows.length ? Math.max(...rows.slice(-20).map((item) => item.h)) : null,
+    low20: rows.length ? Math.min(...rows.slice(-20).map((item) => item.l)) : null,
+    latestVolume: latest?.v || null,
+    avgVolume20,
+    volumeRatio: latest?.v && avgVolume20 ? +(latest.v / avgVolume20).toFixed(2) : null,
+    trend: ma(5) !== null && ma(20) !== null ? (ma(5)! >= ma(20)! ? "MA5在MA20上方" : "MA5在MA20下方") : "均线数据不足",
+  };
+}
+
 function compactData(data: StockAnalysisData) {
   return {
     code: data.code,
@@ -72,27 +108,44 @@ function compactData(data: StockAnalysisData) {
     finance: data.finance && {
       name: data.finance.name,
       industry: data.finance.industry,
-      latest: data.finance.reports?.[0],
+      reports: data.finance.reports?.slice(0, 8),
       cash: data.finance.cash,
       balance: data.finance.balance,
       mainop: data.finance.mainop?.slice(0, 6),
     },
     flow: data.flow,
     boards: data.boards,
+    intraday: data.minute && {
+      source: data.minute.source,
+      latest: data.minute.points.at(-1) || null,
+      high: data.minute.points.length ? Math.max(...data.minute.points.map((item) => item.p)) : null,
+      low: data.minute.points.length ? Math.min(...data.minute.points.map((item) => item.p)) : null,
+      points: data.minute.points.slice(-240),
+    },
+    dailyTechnical: technicalSnapshot(data.day),
+    weeklyTechnical: technicalSnapshot(data.week),
     news: data.news.slice(0, 12).map((item) => ({ title: item.title, content: item.content, time: item.time })),
   };
 }
 
 export async function collectStockAnalysisData(code: string): Promise<StockAnalysisData> {
-  const [quote, finance, flow, boards, news] = await Promise.all([
+  const [quote, finance, flow, boards, news, minute, day, week] = await Promise.all([
     api.quotes([code]).then((rows) => rows[code] ?? null).catch(() => null),
     api.financeMain(code).catch(() => null),
     api.stockFlow(code).catch(() => null),
     api.stockBoards(code).catch(() => null),
-    api.news(20).catch(() => []),
+    api.news(60).catch(() => []),
+    api.minute(code).catch(() => null),
+    api.kline(code, "day").then((result) => result.points).catch(() => []),
+    api.kline(code, "week").then((result) => result.points).catch(() => []),
   ]);
   if (!quote && !finance && !flow && !boards) throw new Error("暂时没有取得该股票的数据，请稍后重试");
-  return { code, quote, finance, flow, boards, news };
+  const companyName = quote?.name || finance?.name || "";
+  const companyNews = news.filter((item) => {
+    const text = `${item.title} ${item.content}`;
+    return text.includes(code) || (!!companyName && text.includes(companyName));
+  });
+  return { code, quote, finance, flow, boards, news: companyNews.length ? companyNews.slice(0, 20) : news.slice(0, 20), minute, day, week };
 }
 
 export async function testAiConnection(settings: AiSettings) {
@@ -104,11 +157,11 @@ export async function analyzeStock(settings: AiSettings, data: StockAnalysisData
   const response = await requestAi(settings, [
     {
       role: "system",
-      content: "你是严谨的中国股票研究助理。只基于用户提供的数据分析，不补造缺失数据，不承诺收益，不给出确定性买卖指令。请只返回合法 JSON，不要 Markdown 代码块，字段必须是 summary、fundamentals、technical、capital、news、risks、conclusion，每个字段都是简洁中文字符串。结论中必须说明数据时效和不构成投资建议。",
+      content: "你是严谨的中国股票研究助理。只基于用户提供的数据分析，不补造缺失数据，不承诺收益。可以买卖点，但只能输出条件型参考：给出参考区间、触发条件、止盈/止损和失效条件，不得使用‘必须买入’‘必然上涨’等确定性指令。若数据不足，明确写‘数据不足’，不要猜测。请只返回合法 JSON，不要 Markdown 代码块，字段必须是 summary、fundamentals、technical、capital、news、buyPoint、sellPoint、riskControl、risks、conclusion，每个字段都是简洁中文字符串。买卖点必须说明依据和数据时效；结论必须说明不构成投资建议。",
     },
     {
       role: "user",
-      content: `请分析这只股票，并按要求返回 JSON：\n${JSON.stringify(compactData(data))}`,
+      content: `请分析这只股票，并按要求返回 JSON。技术面要结合日K/周K的均线、成交量、支撑阻力和趋势；买点与卖点只写条件型参考，不要给出绝对交易指令：\n${JSON.stringify(compactData(data))}`,
     },
   ], 120);
   return parseAnalysis(response);
@@ -151,11 +204,15 @@ function parseAnalysis(content: string): AiAnalysisResult {
       technical: parsed.technical || "暂无技术面分析",
       capital: parsed.capital || "暂无资金面分析",
       news: parsed.news || "暂无新闻影响分析",
+      buyPoint: parsed.buyPoint || "暂无参考买点，数据不足",
+      sellPoint: parsed.sellPoint || "暂无参考卖点，数据不足",
+      riskControl: parsed.riskControl || "暂无风险控制建议，数据不足",
       risks: parsed.risks || "暂无风险分析",
       conclusion: parsed.conclusion || "暂无综合结论",
     };
   } catch {
-    return { summary: "AI 返回了非 JSON 文本", fundamentals: content, technical: "", capital: "", news: "", risks: "", conclusion: "请结合原始数据独立判断。" };
+    return { summary: "AI 返回了非 JSON 文本", fundamentals: content, technical: "", capital: "", news: "", buyPoint: "", sellPoint: "", riskControl: "", risks: "", conclusion: "请结合原始数据独立判断。" };
   }
 }
+
 
