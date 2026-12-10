@@ -13,13 +13,36 @@ function ChartGrid() {
   return <>{[24, 79, 134, 189, 244].map((y) => <line key={y} x1="44" y1={y} x2="744" y2={y} stroke="rgba(148,163,184,.12)" />)}<line x1="44" y1="24" x2="44" y2="244" stroke="rgba(148,163,184,.25)" /><line x1="44" y1="244" x2="744" y2="244" stroke="rgba(148,163,184,.25)" /></>;
 }
 
-function MinuteChart({ data }: { data: MinuteData | null }) {
+export function LegacyMinuteChart({ data }: { data: MinuteData | null }) {
   const points = data?.points || [];
   if (points.length < 2) return <EmptyChart label={data?.degraded ? "分时数据暂不可用，未伪造曲线" : "暂无分时数据"} />;
   const values = points.map((item) => item.p).filter(Number.isFinite);
   const min = Math.min(...values), max = Math.max(...values), span = max - min || 1;
   const coords = points.map((item, index) => `${44 + (index / Math.max(points.length - 1, 1)) * 700},${24 + ((max - item.p) / span) * 220}`).join(" ");
   return <div className="rounded border border-db-border/40 bg-db-subtle/15 p-2"><svg viewBox="0 0 760 280" className="h-[300px] w-full" role="img" aria-label="分时图"><ChartGrid /><polygon points={`44,244 ${coords} 744,244`} fill="rgba(34,211,238,.08)" /><polyline fill="none" stroke="#22d3ee" strokeWidth="2" points={coords} /><text x="50" y="18" fill="rgba(148,163,184,.8)" fontSize="11">{fmtPrice(max)}</text><text x="50" y="260" fill="rgba(148,163,184,.8)" fontSize="11">{fmtPrice(min)}</text><text x="44" y="272" fill="rgba(148,163,184,.55)" fontSize="10">开盘</text><text x="710" y="272" fill="rgba(148,163,184,.55)" fontSize="10">收盘</text></svg></div>;
+}
+
+function MinuteChart({ data }: { data: MinuteData | null }) {
+  const [hovered, setHovered] = useState<number | null>(null);
+  const points = data?.points || [];
+  if (points.length < 2) return <EmptyChart label={data?.degraded ? "分时数据暂不可用，未伪造曲线" : "暂无分时数据"} />;
+  const values = points.map((item) => item.p).filter(Number.isFinite);
+  const min = Math.min(...values), max = Math.max(...values), span = max - min || 1;
+  const xAt = (index: number) => 44 + (index / Math.max(points.length - 1, 1)) * 700;
+  const yAt = (value: number) => 24 + ((max - value) / span) * 220;
+  const coords = points.map((item, index) => `${xAt(index)},${yAt(item.p)}`).join(" ");
+  const selected = hovered === null ? null : points[hovered];
+  const previous = data?.prec || points[0]?.p || 0;
+  const change = selected && previous ? ((selected.p - previous) / previous) * 100 : null;
+  return <div className="relative rounded border border-db-border/40 bg-db-subtle/15 p-2">
+    <svg viewBox="0 0 760 280" className="h-[300px] w-full" role="img" aria-label="分时图" onMouseLeave={() => setHovered(null)}>
+      <ChartGrid /><polygon points={`44,244 ${coords} 744,244`} fill="rgba(34,211,238,.08)" /><polyline fill="none" stroke="#22d3ee" strokeWidth="2" points={coords} />
+      {hovered !== null && <line x1={xAt(hovered)} x2={xAt(hovered)} y1="24" y2="258" stroke="rgba(226,232,240,.55)" strokeDasharray="3 3" />}
+      {points.map((item, index) => <rect key={`minute-hit-${item.t}-${index}`} x={Math.max(44, xAt(index) - 350 / Math.max(points.length - 1, 1))} y="24" width={Math.max(8, 700 / Math.max(points.length - 1, 1))} height="234" fill="transparent" className="cursor-crosshair" onMouseEnter={() => setHovered(index)} />)}
+      <text x="50" y="18" fill="rgba(148,163,184,.85)" fontSize="12">{fmtPrice(max)}</text><text x="50" y="260" fill="rgba(148,163,184,.85)" fontSize="12">{fmtPrice(min)}</text><text x="44" y="272" fill="rgba(148,163,184,.65)" fontSize="12">开盘</text><text x="710" y="272" fill="rgba(148,163,184,.65)" fontSize="12">收盘</text>
+    </svg>
+    {selected && <div data-minute-tooltip="true" className="pointer-events-none absolute right-4 top-4 min-w-[190px] rounded border border-cyan-400/35 bg-db-panel/95 px-3 py-2.5 text-body text-db-secondary shadow-lg"><div className="mb-1.5 text-body font-semibold text-db-primary">{selected.t}</div><div className="grid grid-cols-2 gap-x-4 gap-y-1"><span>价格 <b className="text-cyan-200">{fmtPrice(selected.p)}</b></span><span>昨收 <b className="text-db-primary">{fmtPrice(previous)}</b></span><span>涨跌 <b className={change !== null && change >= 0 ? "text-rose-200" : "text-emerald-200"}>{change === null ? "—" : `${change >= 0 ? "+" : ""}${change.toFixed(2)}%`}</b></span><span>时间 <b className="text-db-primary">{selected.t}</b></span></div></div>}
+  </div>;
 }
 
 export function LegacyKlineChart({ points }: { points: KlineBar[] }) {
