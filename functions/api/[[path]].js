@@ -19,6 +19,8 @@ const TTL = Object.freeze({
   "stock-flows": 60,
   news: 120,
   "stock-search": 10,
+  "stock-boards": 3600,
+  "finance-main": 3600,
   treasuries: 300,
 });
 const STALE_TTL = 24 * 60 * 60;
@@ -719,6 +721,69 @@ async function loadKline(url) {
   };
 }
 
+function secuCode(raw) {
+  const match = String(raw || "").trim().toLowerCase().match(/^(sh|sz|bj|nq)?(\d{6})$/);
+  if (!match) return null;
+  const market = (match[1] || toMarketCode6(match[2]).slice(0, 2)).toUpperCase();
+  return `${match[2]}.${market}`;
+}
+
+async function loadStockBoards(url) {
+  const code = String(url.searchParams.get("code") || "").trim().toLowerCase();
+  const match = code.match(/^(sh|sz|bj|nq)(\d{6})$/);
+  if (!match) throw Object.assign(new Error("invalid stock code"), { status: 400 });
+  const market = match[1] === "sh" ? 1 : 0;
+  const value = await fetchJsonFromHosts(`/api/qt/stock/get?secid=${market}.${match[2]}&fields=f57,f58,f127,f128,f129`, {
+    headers: { Referer: "https://quote.eastmoney.com/" },
+    validateJson: (v) => !!v?.data,
+  });
+  const data = value.data || {};
+  return {
+    code,
+    industry: data.f127 || "",
+    area: data.f128 || "",
+    concepts: String(data.f129 || "").split(",").map((item) => item.trim()).filter(Boolean),
+  };
+}
+
+async function loadFinanceMain(url) {
+  const code = String(url.searchParams.get("code") || "").trim();
+  const secu = secuCode(code);
+  if (!secu) throw Object.assign(new Error("invalid stock code"), { status: 400 });
+  const base = "https://datacenter.eastmoney.com/securities/api/data/v1/get";
+  const finUrl = `${base}?reportName=RPT_F10_FINANCE_MAINFINADATA&columns=ALL&filter=${encodeURIComponent(`(SECUCODE=\"${secu}\")`)}&pageNumber=1&pageSize=12&sortTypes=-1&sortColumns=REPORT_DATE&source=HSF10&client=PC`;
+  const orgUrl = `${base}?reportName=RPT_F10_ORG_BASICINFO&columns=ALL&filter=${encodeURIComponent(`(SECUCODE=\"${secu}\")`)}&pageNumber=1&pageSize=1&source=HSF10&client=PC`;
+  const [financial, organization] = await Promise.all([
+    fetchJson(finUrl, { headers: { Referer: "https://data.eastmoney.com/" }, validateJson: (v) => Array.isArray(v?.result?.data) && v.result.data.length > 0 }),
+    fetchJson(orgUrl, { headers: { Referer: "https://data.eastmoney.com/" }, validateJson: (v) => Array.isArray(v?.result?.data) }).catch(() => ({ result: { data: [] } })),
+  ]);
+  const rows = financial.result.data;
+  const org = organization?.result?.data?.[0] || {};
+  return {
+    name: rows[0]?.SECURITY_NAME_ABBR || "",
+    industry: org.BOARD_NAME_2LEVEL || org.BOARD_NAME_1LEVEL || org.BOARD_NAME_3LEVEL || org.CSRC_INDUSTRY_NAME || "",
+    mainop: [],
+    mainopHistory: [],
+    balance: { totalLiabilities: 0, accountsReceivable: 0 },
+    cash: { operate: 0, capex: 0, free: 0 },
+    reports: rows.map((row) => ({
+      label: row.REPORT_DATE_NAME || "",
+      date: String(row.REPORT_DATE || "").slice(0, 10),
+      revenue: num(row.TOTALOPERATEREVE),
+      netProfit: num(row.PARENTNETPROFIT),
+      revenueYoY: num(row.TOTALOPERATEREVETZ),
+      profitYoY: num(row.PARENTNETPROFITTZ),
+      roe: num(row.ROEJQ),
+      grossMargin: num(row.XSMLL),
+      netMargin: num(row.XSJLL),
+      debtRatio: num(row.ZCFZL),
+      roic: num(row.ROIC),
+      eps: num(row.EPSJB),
+      ocfPerShare: num(row.MGJYXJJE),
+    })),
+  };
+}
+
 async function loadNews(url) {
   const page = url.searchParams.get("page") || "1";
   const size = Math.min(Math.max(parseInt(url.searchParams.get("size") || "40", 10) || 40, 1), 50);
@@ -775,6 +840,8 @@ const handlers = {
     return rows[0];
   } },
   "/api/news": { ttl: TTL.news, source: "sina/wscn/last-good", load: loadNews },
+  "/api/stock-boards": { ttl: TTL["stock-boards"], source: "eastmoney-multi-host", load: loadStockBoards },
+  "/api/finance-main": { ttl: TTL["finance-main"], source: "eastmoney-datacenter", load: loadFinanceMain },
   "/api/stock-search": { ttl: TTL["stock-search"], source: "sina/eastmoney", load: loadStockSearch },
   "/api/treasuries": { ttl: TTL.treasuries, source: "cnbc/last-good", load: loadTreasuries },
 };
