@@ -132,7 +132,7 @@ export function BoardFlowPanel({
             </div>
             {noCurve && (
               <div className="shrink-0 px-1 py-0.5 text-meta text-amber-300/80">
-                上游板块分时曲线不可用(替代源仅提供板块主力净额) — 选中板块仍可查看成分股资金流
+                上游板块分时曲线不可用(替代源仅提供板块主力净额) — 已切换为排行视图，选中板块仍可查看成分股资金流
               </div>
             )}
             <div className="min-h-0 flex-1">

@@ -28,6 +28,12 @@ const PLOT_INSET = 6;
 /** Y 轴刻度文本横坐标(贴左缘) */
 const AXIS_TEXT_X = 4;
 
+function formatNetIn(value: number) {
+  const yi = Math.abs(value) / 1e8;
+  if (yi >= 1) return `${yi.toFixed(1)}亿`;
+  return `${(yi * 10).toFixed(0)}千万`;
+}
+
 /** 板块实时资金流向图(分钟级累计主力净流入, 东财口径)
  *  progress: 0..1 播放进度(重放用), 1 = 全天
  *  labelMode: "end" 端点标签+标线(默认) / "legend" 图下方图例 */
@@ -104,6 +110,13 @@ export function BoardFlowChart({ flows, progress = 1, labelMode = "end", selecte
     }
     return { W, chartH, labelW, X, Y, lines, labels, ticks, idx, cursorT: (series.find((s) => s.points.length > idx)?.points[idx])?.t ?? "" };
   }, [flows, size, progress, labelMode]);
+
+  const fallbackRows = useMemo(() => {
+    const max = Math.max(...flows.map((flow) => Math.abs(flow.netIn)), 1);
+    return [...flows]
+      .sort((a, b) => b.netIn - a.netIn)
+      .map((flow) => ({ ...flow, width: Math.max(2, (Math.abs(flow.netIn) / max) * 100) }));
+  }, [flows]);
 
   return (
     <div ref={boxRef} className="flex h-full min-h-0 w-full flex-col">
@@ -201,8 +214,36 @@ export function BoardFlowChart({ flows, progress = 1, labelMode = "end", selecte
             </div>
           )}
         </>
+      ) : flows.length ? (
+        <div className="flex h-full min-h-0 flex-col gap-1 overflow-y-auto px-1 py-1">
+          <div className="shrink-0 px-1 text-caption text-db-faint">当前上游仅提供板块主力净额，已切换为排行视图；点击板块可查看成分股资金流</div>
+          {fallbackRows.map((flow) => {
+            const active = sel == null || sel === flow.code;
+            const positive = flow.netIn >= 0;
+            return (
+              <button
+                key={flow.code}
+                type="button"
+                onClick={() => toggle(flow.code, flow.name)}
+                className={`relative grid min-h-[25px] grid-cols-[minmax(72px,1fr)_minmax(0,2fr)_54px] items-center gap-2 overflow-hidden rounded px-1.5 text-left transition-colors hover:bg-db-subtle/50 ${active ? "" : "opacity-25"}`}
+                title={`${flow.name} ${positive ? "净流入" : "净流出"} ${formatNetIn(flow.netIn)}`}
+              >
+                <span className="relative z-10 truncate text-caption text-db-secondary">{flow.name}</span>
+                <span className="relative h-2 overflow-hidden rounded bg-db-subtle/60">
+                  <span
+                    className={`absolute inset-y-0 ${positive ? "left-0 bg-rose-400/75" : "right-0 bg-emerald-400/75"}`}
+                    style={{ width: `${flow.width}%` }}
+                  />
+                </span>
+                <span className={`relative z-10 text-right text-caption font-semibold ${positive ? "text-rose-300" : "text-emerald-300"}`} style={TNUM}>
+                  {positive ? "+" : "-"}{formatNetIn(flow.netIn)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       ) : (
-        <div className="flex h-full items-center justify-center text-body text-db-faint">板块资金流加载中…</div>
+        <div className="flex h-full items-center justify-center text-body text-db-faint">暂无板块资金流数据</div>
       )}
     </div>
   );
