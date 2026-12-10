@@ -12,7 +12,6 @@ import {
   loadWatchlistCache, saveWatchlistCache,
 } from "@/lib/hosting";
 import { useStockSearch } from "@/hooks/useStockSearch";
-import { StockDetailModal } from "./StockDetailModal";
 
 const LS_KEY = "dash:watchlist";
 /** 默认自选: 沪硅产业 / 沪电股份 / 云天化 / 立讯精密 */
@@ -50,7 +49,6 @@ const WatchRow = memo(function WatchRow({
 export function WatchlistPanel({ className = "", ...zoomProps }: { className?: string } & PanelZoomProps) {
   const [codes, setCodes] = useState<string[]>(load);
   const [invalid, setInvalid] = useState(false);
-  const [detail, setDetail] = useState<{ code: string; name: string } | null>(null);
   // 托管模式(登录态)标志 + 服务端首屏加载完成标志(避免初始覆盖用户本地自选)
   const [hosted, setHosted] = useState<boolean | null>(() => hostingToken() ? null : false);
   const suggestRef = useRef<HTMLDivElement>(null);
