@@ -21,6 +21,7 @@
 | `/api/stock-flow` | 东方财富 `ulist.np` | 60 秒 |
 | `/api/stock-flows` | 东方财富 `ulist.np` 批量 | 60 秒 |
 | `/api/news` | 新浪 7x24；失败时华尔街见闻 | 120 秒 |
+| `/api/stock-search` | 新浪 suggest；失败时东方财富搜索 | 10 秒 |
 | `/api/treasuries` | CNBC 美债报价 | 300 秒 |
 | `/api/health` | Functions 进程级 best-effort 统计 | 不缓存 |
 
@@ -38,7 +39,7 @@
 
 ## 未迁移
 
-本批未迁移原服务中的其他路径，包括股票搜索、个股所属板块、财报、黄金、商品现货、AI、登录/托管、MCP、手速排行榜、历史美债曲线、POST 线索和其他实验性接口。`_routes.json` 只把 `/api/*` 交给 Functions，静态构建产物不会经过 Functions。
+本批未迁移原服务中的其他路径，包括个股所属板块、财报、黄金、商品现货、AI、登录/托管、MCP、手速排行榜、历史美债曲线、POST 线索和其他实验性接口。`_routes.json` 只把 `/api/*` 交给 Functions，静态构建产物不会经过 Functions。
 
 ## 已知限制
 

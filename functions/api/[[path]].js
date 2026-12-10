@@ -17,6 +17,7 @@ const TTL = Object.freeze({
   "stock-flow": 60,
   "stock-flows": 60,
   news: 120,
+  "stock-search": 10,
   treasuries: 300,
 });
 
@@ -525,6 +526,46 @@ function parseNewsItem(item) {
   return { id: item.id, title: match ? match[1] : "", content: match ? match[2] : raw, time: item.create_time };
 }
 
+async function loadStockSearch(url) {
+  const query = String(url.searchParams.get("q") || "").trim().slice(0, 64);
+  if (!query) return [];
+  const results = [];
+
+  try {
+    const text = await fetchText(`https://suggest3.sinajs.cn/suggest/type=&key=${encodeURIComponent(query)}`, {
+      encoding: "gbk",
+      headers: { Referer: "https://finance.sina.com.cn/" },
+    });
+    const match = text.match(/suggestvalue=\"([^\"]+)\"/);
+    if (match) {
+      for (const part of match[1].split(";")) {
+        const fields = part.split(",");
+        const code = String(fields[3] || "").toLowerCase();
+        if (fields.length >= 4 && /^(sh|sz|bj)\d{6}$/.test(code)) {
+          results.push({ code, name: fields[0] || "", pinyin: fields[4] || "" });
+        }
+      }
+    }
+  } catch { /* 新浪不可用时继续尝试东方财富 */ }
+
+  try {
+    const value = await fetchJson(`https://searchadapter.eastmoney.com/api/suggest/get?input=${encodeURIComponent(query)}&type=14&token=D43BF722C8E33BDC906FB84D85E326E8&count=8`, {
+      headers: { Referer: "https://www.eastmoney.com/" },
+      validateJson: (payload) => Array.isArray(payload?.QuotationCodeTable?.Data),
+    });
+    for (const item of value.QuotationCodeTable.Data) {
+      const rawCode = String(item?.Code || "");
+      if (!/^\d{6}$/.test(rawCode)) continue;
+      const code = item?.Classify === "NEEQ" ? `bj${rawCode}` : toMarketCode6(rawCode);
+      if (!results.some((result) => result.code === code)) {
+        results.push({ code, name: item?.Name || "", pinyin: item?.PinYin || "" });
+      }
+    }
+  } catch { /* 两个搜索源都不可用时返回空建议 */ }
+
+  return results.slice(0, 10);
+}
+
 async function loadNews(url) {
   const page = url.searchParams.get("page") || "1";
   const size = Math.min(Math.max(parseInt(url.searchParams.get("size") || "40", 10) || 40, 1), 50);
@@ -580,6 +621,7 @@ const handlers = {
     return rows[0];
   } },
   "/api/news": { ttl: TTL.news, load: loadNews },
+  "/api/stock-search": { ttl: TTL["stock-search"], load: loadStockSearch },
   "/api/treasuries": { ttl: TTL.treasuries, load: loadTreasuries },
 };
 

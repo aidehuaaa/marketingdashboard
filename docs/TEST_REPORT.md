@@ -18,6 +18,7 @@ A/B 通过不代表 C 通过。上游接口访问还会受到 Cloudflare 出口�
 | `npm test` | PARTIAL | Vitest 6 个文件、51 个测试通过；原 server 测试有 4 个与代理/黄金测试环境相关的失败 |
 | `node scripts/test-cloudflare-functions.mjs` | PASS | Functions harness 验证核心路由、响应信封、缓存 MISS/HIT、错误不缓存和 health 统计 |
 | Functions 第二批资金流路由 | PASS | board-flow、board-moneyflow、stock-flow、stock-flows 已通过无外部网络契约 harness |
+| Functions 股票搜索路由 | PASS | `/api/stock-search` 已恢复名称/拼音建议，并通过新浪/东方财富形状测试 |
 | 上游腾讯行情 | PASS | `qt.gtimg.cn` 返回真实行情文本 |
 | 上游腾讯分时 | PASS | `ifzq.gtimg.cn` 返回真实分钟数据 |
 | 上游腾讯板块 | PASS | `mktHs/rank` 返回真实板块数据 |

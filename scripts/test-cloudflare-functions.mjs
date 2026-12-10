@@ -53,6 +53,8 @@ globalThis.fetch = async (input) => {
   if (url.includes("Market_Center.getHQNodeData")) return json([{ symbol: "sz301583", code: "301583", name: "托伦斯", trade: "126.23", pricechange: "21.04", changepercent: "20.00", open: "120", high: "126", low: "110", volume: "1000", amount: "100000", per: "30", pb: "2", mktcap: "100", nmc: "90", turnoverratio: "2", ticktime: "11:00:00" }]);
   if (url.includes("wscn.awtmt.com")) return json({ data: { items: [{ id: 1, title: "真实快讯", content_text: "测试内容", display_time: 1796870000 }] } });
   if (url.includes("zhibo.sina.com.cn")) return json({ result: { data: { feed: { list: [] } } } });
+  if (url.includes("suggest3.sinajs.cn/suggest")) return new Response('var suggestvalue="贵州茅台,贵州茅台,sh600519,sh600519,gzmt";', { status: 200 });
+  if (url.includes("searchadapter.eastmoney.com/api/suggest/get")) return json({ QuotationCodeTable: { Data: [{ Code: "600519", Name: "贵州茅台", PinYin: "gzmt" }] } });
   if (url.includes("quote.cnbc.com")) return json({ FormattedQuoteResult: { FormattedQuote: [{ code: 0, symbol: "US10Y", shortName: "US 10Y", last: "4.25", change: "0.01", last_time: "11:00" }] } });
   if (url.includes("hq.sinajs.cn")) return new Response("Forbidden", { status: 403 });
   return new Response("not mocked", { status: 404 });
@@ -82,6 +84,7 @@ for (const path of [
   "/api/board-moneyflow?code=pt01801081&n=1",
   "/api/stock-flows?codes=sz301583",
   "/api/stock-flow?code=sz301583",
+  "/api/stock-search?q=%E8%8C%85%E5%8F%B0",
   "/api/news?size=1",
   "/api/treasuries",
 ]) {
