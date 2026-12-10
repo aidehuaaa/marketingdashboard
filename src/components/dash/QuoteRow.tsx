@@ -411,6 +411,14 @@ function PlainGridRow({ variant, Tag, rootRef, onClick, active, accent, rank, ba
   );
 }
 
+function canOpenStockDetail(code: string, variant: QuoteRowProps["variant"]) {
+  return variant !== "index" && variant !== "compact" && /^(sh|sz|bj|nq)\\d{6}$/i.test(code);
+}
+
+function dispatchStockDetail(code: string, name: string) {
+  window.dispatchEvent(new CustomEvent("stock-detail-open", { detail: { code, name } }));
+}
+
 /* ================= 主组件: hooks 预处理 + 变体分发 ================= */
 export const QuoteRow = memo(function QuoteRow({
   code, name, price, pct, tag, rank, amount, turnover, spark, boards, flow, variant = "plain", active, onClick, onRemove,
@@ -473,33 +481,47 @@ export const QuoteRow = memo(function QuoteRow({
   const Tag: RowTag = onClick ? "button" : "div";
   const ratioBar = fl ? Math.min(100, Math.abs(fl.netRatio) * 2) : 0;
   const subtitle = unit ?? code;
+  const canOpen = canOpenStockDetail(code, variant);
+  const openDetail = () => {
+    if (canOpen) dispatchStockDetail(code, name);
+  };
+  const mobileClick = () => {
+    if (canOpen && window.matchMedia("(pointer: coarse)").matches) openDetail();
+  };
   const shared = { Tag, rootRef, onClick, className, active, name, subtitle, sp, sparkData, sparkNote, p, pc };
 
+  let content = <></>;
   if (variant === "compact") {
-    return <CompactRow {...shared} variant={variant} basis={basis} accent={accent} badge={badge} pct={pc} />;
+    content = <CompactRow {...shared} variant={variant} basis={basis} accent={accent} badge={badge} pct={pc} />;
+  } else if (variant === "index") {
+    content = <IndexRow {...shared} badge={badge} amount={amount} />;
+  } else if (variant === "plain" && (extraCols?.length || leadingCols?.length || sparkExtra)) {
+    content = <FinanceRow {...shared} accent={accent} rank={rank} badge={badge} leadingCols={leadingCols} extraCols={extraCols} sparkExtra={sparkExtra} onRemove={onRemove} />;
+  } else {
+    content = (
+      <PlainGridRow
+        {...shared}
+        variant={variant}
+        accent={accent}
+        rank={rank}
+        badge={badge}
+        onRemove={onRemove}
+        amount={amount}
+        turnover={turnover}
+        fl={fl}
+        compact={compact}
+        ratioBar={ratioBar}
+        tag={tag}
+        bd={bd}
+        boards={boards}
+      />
+    );
   }
-  if (variant === "index") {
-    return <IndexRow {...shared} badge={badge} amount={amount} />;
-  }
-  if (variant === "plain" && (extraCols?.length || leadingCols?.length || sparkExtra)) {
-    return <FinanceRow {...shared} accent={accent} rank={rank} badge={badge} leadingCols={leadingCols} extraCols={extraCols} sparkExtra={sparkExtra} onRemove={onRemove} />;
-  }
+
   return (
-    <PlainGridRow
-      {...shared}
-      variant={variant}
-      accent={accent}
-      rank={rank}
-      badge={badge}
-      onRemove={onRemove}
-      amount={amount}
-      turnover={turnover}
-      fl={fl}
-      compact={compact}
-      ratioBar={ratioBar}
-      tag={tag}
-      bd={bd}
-      boards={boards}
-    />
+    <div className="contents" onClick={mobileClick} onDoubleClick={openDetail}>
+      {content}
+    </div>
   );
+
 });
