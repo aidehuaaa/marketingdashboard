@@ -412,7 +412,7 @@ function PlainGridRow({ variant, Tag, rootRef, onClick, active, accent, rank, ba
 }
 
 function canOpenStockDetail(code: string, variant: QuoteRowProps["variant"]) {
-  return variant !== "index" && variant !== "compact" && /^(sh|sz|bj|nq)\\d{6}$/i.test(code);
+  return variant !== "index" && variant !== "compact" && /^(sh|sz|bj|nq)\d{6}$/i.test(code);
 }
 
 function dispatchStockDetail(code: string, name: string) {
