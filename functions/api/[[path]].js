@@ -572,15 +572,24 @@ async function loadKline(url) {
   const period = url.searchParams.get("period") === "week" ? "week" : "day";
   const count = Math.min(Math.max(parseInt(url.searchParams.get("count") || (period === "week" ? "160" : "320"), 10) || 160, 30), 320);
   if (!/^(sh|sz|bj)\d{6}$/.test(code)) throw Object.assign(new Error("invalid kline code"), { status: 400 });
-  const field = `qfq${period}`;
-  const value = await fetchJson(`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${code},${period},,${count},qfq`, {
-    validateJson: (v) => Array.isArray(v?.data?.[code]?.[field]) && v.data[code][field].length > 0,
+  // 腾讯 fqkline 接口近期开始对原有 param 格式返回 `param error`，
+  // 导致详情页的日K/周K全部变成空图。东方财富历史K线接口返回稳定的
+  // 复权字符串数组，直接在 Worker 侧归一化成前端使用的 OHLCV 结构。
+  const market = code.startsWith("sh") ? 1 : 0;
+  const secid = `${market}.${code.slice(2)}`;
+  const klt = period === "week" ? 102 : 101;
+  const value = await fetchJson(`https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&klt=${klt}&fqt=1&beg=0&end=20500101&lmt=${count}&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56`, {
+    headers: { Referer: "https://quote.eastmoney.com/" },
+    validateJson: (v) => Array.isArray(v?.data?.klines) && v.data.klines.length > 0,
   });
-  const rows = value.data[code][field];
+  const rows = value.data.klines;
   return {
     code,
     period,
-    points: rows.map((row) => ({ t: String(row[0] || ""), o: num(row[1]), c: num(row[2]), h: num(row[3]), l: num(row[4]), v: num(row[5]) })),
+    points: rows.map((row) => {
+      const [t, o, c, h, l, v] = String(row || "").split(",");
+      return { t: t || "", o: num(o), c: num(c), h: num(h), l: num(l), v: num(v) };
+    }).filter((row) => row.t && [row.o, row.c, row.h, row.l, row.v].every(Number.isFinite)),
   };
 }
 
@@ -671,4 +680,5 @@ export async function onRequest(context) {
     return response;
   }
 }
+
 
