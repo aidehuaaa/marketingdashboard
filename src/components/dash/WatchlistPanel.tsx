@@ -62,6 +62,7 @@ const WatchRow = memo(function WatchRow({
         aria-label={"AI分析 " + name}
         title="AI分析"
         onClick={(event) => { event.stopPropagation(); onAnalyze(code, name); }}
+        onDoubleClick={(event) => event.stopPropagation()}
         className="absolute right-1 top-1/2 z-10 -translate-y-1/2 rounded p-1 text-cyan-300 opacity-70 transition hover:bg-cyan-500/15 hover:opacity-100"
       >
         <Sparkles size={15} />
