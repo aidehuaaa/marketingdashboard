@@ -359,7 +359,7 @@ async function get<T>(path: string): Promise<T> {
       const j = await r.json().catch(() => null);
       if (!r.ok) throw new Error(j?.error || `HTTP ${r.status}`);
       if (!j?.ok) throw new Error(j?.error || "api error");
-      recordDataSuccess();
+      recordDataSuccess({ stale: !!j.stale, source: j.source ?? null, asof: j.asof ?? null });
       return j.data as T;
     } catch (error) {
       recordDataFailure();
@@ -390,7 +390,7 @@ async function getEnvelope<T>(path: string): Promise<ApiEnvelope<T>> {
     const j = await r.json().catch(() => null);
     if (!r.ok) throw new Error(j?.error || `HTTP ${r.status}`);
     if (!j?.ok) throw new Error(j?.error || "api error");
-    recordDataSuccess();
+    recordDataSuccess({ stale: !!j.stale, source: j.source ?? null, asof: j.asof ?? null });
     return {
       data: j.data as T,
       stale: !!j.stale,
@@ -791,3 +791,4 @@ export interface AiInfraResp {
   };
   notes: string[];
 }
+
