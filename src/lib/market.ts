@@ -6,7 +6,7 @@ import { num } from "./format";
 /**
  * 统一报价中心(MarketHub)
  *  所有面板显示用的价格/涨跌幅的唯一来源:
- *  面板通过 useQuote/useQuotes 订阅需要的代码, 中心以单一轮询循环(5s)
+ *  面板通过 useQuote/useQuotes 订阅需要的代码, 中心以单一轮询循环(30s)
  *  批量拉取全集并分发同一快照 — 同一只股票在所有面板永远同帧。
  *  领域数据(成分股/榜单/资金流)仍走各自端点, 仅展示价格统一从这里读。
  */
@@ -25,7 +25,7 @@ interface HubQuote {
 
 // TV 模式降频: 电视弱 CPU 上全站同帧重渲染开销大, 轮询减半
 // 导出供面板(如 IndexPanel 分时)同步轮询周期, 保证报价与分时同帧刷新
-export const POLL_MS = isTv ? 10000 : 5000;
+export const POLL_MS = isTv ? 60000 : 30000;
 
 const entries = new Map<string, HubQuote>();
 const refCounts = new Map<string, number>();

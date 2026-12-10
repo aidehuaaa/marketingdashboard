@@ -7,6 +7,7 @@ import { usePolling } from "@/hooks/usePolling";
 import { num } from "./format";
 import { POLL } from "@/lib/intervals";
 import { quoteUrl, tencentMinuteUrl, tencentRankUrl } from "./tencent-urls";
+import { recordDataFailure, recordDataSuccess } from "./data-status";
 
 export interface Quote {
   symbol: string;
@@ -337,11 +338,17 @@ async function get<T>(path: string): Promise<T> {
   if (pending) return pending as Promise<T>;
 
   const request = (async () => {
-    const r = await fetch(url, { signal: timeoutSignal(10000) });
-    const j = await r.json().catch(() => null);
-    if (!r.ok) throw new Error(j?.error || `HTTP ${r.status}`);
-    if (!j?.ok) throw new Error(j?.error || "api error");
-    return j.data as T;
+    try {
+      const r = await fetch(url, { signal: timeoutSignal(10000) });
+      const j = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(j?.error || `HTTP ${r.status}`);
+      if (!j?.ok) throw new Error(j?.error || "api error");
+      recordDataSuccess();
+      return j.data as T;
+    } catch (error) {
+      recordDataFailure();
+      throw error;
+    }
   })();
   inflightGets.set(url, request);
   try {
@@ -362,30 +369,42 @@ export interface ApiEnvelope<T> {
 }
 
 async function getEnvelope<T>(path: string): Promise<ApiEnvelope<T>> {
-  const r = await fetch(`${API_BASE}${path}`, { signal: timeoutSignal(10000) });
-  const j = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(j?.error || `HTTP ${r.status}`);
-  if (!j?.ok) throw new Error(j?.error || "api error");
-  return {
-    data: j.data as T,
-    stale: !!j.stale,
-    asof: j.asof ?? null,
-    source: j.source ?? null,
-    partial: !!j.partial,
-  };
+  try {
+    const r = await fetch(`${API_BASE}${path}`, { signal: timeoutSignal(10000) });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(j?.error || `HTTP ${r.status}`);
+    if (!j?.ok) throw new Error(j?.error || "api error");
+    recordDataSuccess();
+    return {
+      data: j.data as T,
+      stale: !!j.stale,
+      asof: j.asof ?? null,
+      source: j.source ?? null,
+      partial: !!j.partial,
+    };
+  } catch (error) {
+    recordDataFailure();
+    throw error;
+  }
 }
 
 async function post<T>(path: string, body: unknown): Promise<T> {
-  const r = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: timeoutSignal(10000),
-  });
-  const j = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(j?.error || `HTTP ${r.status}`);
-  if (!j?.ok) throw new Error(j?.error || "api error");
-  return j.data as T;
+  try {
+    const r = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: timeoutSignal(10000),
+    });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(j?.error || `HTTP ${r.status}`);
+    if (!j?.ok) throw new Error(j?.error || "api error");
+    recordDataSuccess();
+    return j.data as T;
+  } catch (error) {
+    recordDataFailure();
+    throw error;
+  }
 }
 
 /* ---------- 浏览器直连腾讯(兜底) ---------- */

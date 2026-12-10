@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { ArrowLeft, Github, Maximize2, Minimize2 } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { useClock } from "@/hooks/useClock";
 import { isTv } from "@/lib/tv";
+import { useDataStatus } from "@/lib/data-status";
 
 type Accent = "cyan" | "violet" | "gold";
 
@@ -52,19 +52,9 @@ export function DashboardHeader({
   onToggleFullscreen: () => void;
 }) {
   const now = useClock(isTv ? 60000 : 1000); // TV 弱 GPU: 每秒重绘整个 Header 代价高, 降到每分钟
-  const [stars, setStars] = useState<number | null>(null);
-  useEffect(() => {
-    // GitHub star 数: 走自家 /api/repo-stats (1h 缓存, 防 GitHub API 限流); 失败静默隐藏
-    let alive = true;
-    fetch("/api/repo-stats")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        const s = d?.data?.stars ?? d?.stars;
-        if (alive && typeof s === "number" && s > 0) setStars(s);
-      })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, []);
+  const dataStatus = useDataStatus();
+  const dataAge = dataStatus.lastSuccessAt == null ? null : now.getTime() - dataStatus.lastSuccessAt;
+  const dataExpired = dataAge == null || dataAge > 5 * 60 * 1000;
   const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
   const ss = String(now.getSeconds()).padStart(2, "0");
@@ -105,6 +95,13 @@ export function DashboardHeader({
             实时行情
           </span>
         )}
+        <span className={`hidden text-meta md:inline ${dataExpired ? "text-amber-300" : "text-db-muted"}`} title={dataStatus.lastFailureAt ? `失败次数 ${dataStatus.failureCount}` : undefined}>
+          {dataStatus.lastSuccessAt == null
+            ? "数据等待中"
+            : dataExpired
+              ? "数据可能已过期"
+              : `数据更新 ${new Date(dataStatus.lastSuccessAt).toLocaleTimeString("zh-CN", { hour12: false })}`}
+        </span>
         <span className="hidden text-meta text-db-tertiary md:inline" style={{ fontVariantNumeric: "tabular-nums" }}>
           {dateStr} 星期{week}
         </span>
@@ -116,15 +113,10 @@ export function DashboardHeader({
             href={githubUrl}
             target="_blank"
             rel="noopener noreferrer"
-            title={`GitHub 仓库${stars ? ` · ${stars} stars` : ""}`}
+            title="GitHub 仓库"
             className="flex h-[22px] items-center gap-1 rounded border border-db-border/60 bg-db-subtle/40 px-1.5 text-db-tertiary transition-colors hover:border-cyan-500/60 hover:text-cyan-300"
           >
             <Github size={12} />
-            {stars !== null && (
-              <span className="font-mono text-meta font-bold tabular-nums text-db-secondary">
-                {stars}
-              </span>
-            )}
           </a>
         )}
         <button
