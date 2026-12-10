@@ -21,6 +21,8 @@ export interface Quote {
   pct: number;
   amount: number; // 万元
   turnover: number;
+  pe?: number;
+  pb?: number;
   time: string;
 }
 
