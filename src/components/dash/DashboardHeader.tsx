@@ -55,6 +55,8 @@ export function DashboardHeader({
   const dataStatus = useDataStatus();
   const dataAge = dataStatus.lastSuccessAt == null ? null : now.getTime() - dataStatus.lastSuccessAt;
   const dataExpired = dataAge == null || dataAge > 5 * 60 * 1000;
+  const dataDelayed = dataStatus.stale || dataExpired;
+  const staleAt = dataStatus.asof ? new Date(dataStatus.asof).toLocaleTimeString("zh-CN", { hour12: false }) : "";
   const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
   const ss = String(now.getSeconds()).padStart(2, "0");
@@ -95,11 +97,18 @@ export function DashboardHeader({
             实时行情
           </span>
         )}
-        <span className={`hidden text-meta md:inline ${dataExpired ? "text-amber-300" : "text-db-muted"}`} title={dataStatus.lastFailureAt ? `失败次数 ${dataStatus.failureCount}` : undefined}>
+        <span
+          className={`hidden text-meta md:inline ${dataDelayed ? "text-amber-300" : "text-db-muted"}`}
+          title={dataStatus.stale
+            ? `来源：${dataStatus.source || "最近成功快照"}${staleAt ? ` · 快照 ${staleAt}` : ""}`
+            : dataStatus.lastFailureAt ? `失败次数 ${dataStatus.failureCount}` : undefined}
+        >
           {dataStatus.lastSuccessAt == null
             ? "数据等待中"
-            : dataExpired
-              ? "数据可能已过期"
+            : dataStatus.stale
+              ? `数据延迟${staleAt ? ` · 快照 ${staleAt}` : ""}`
+              : dataExpired
+                ? "数据可能已过期"
               : `数据更新 ${new Date(dataStatus.lastSuccessAt).toLocaleTimeString("zh-CN", { hour12: false })}`}
         </span>
         <span className="hidden text-meta text-db-tertiary md:inline" style={{ fontVariantNumeric: "tabular-nums" }}>
@@ -130,3 +139,4 @@ export function DashboardHeader({
     </header>
   );
 }
+
