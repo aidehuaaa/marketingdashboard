@@ -12,6 +12,7 @@ import {
   loadWatchlistCache, saveWatchlistCache,
 } from "@/lib/hosting";
 import { useStockSearch } from "@/hooks/useStockSearch";
+import { StockAiAnalysis } from "./StockAiAnalysis";
 
 const LS_KEY = "dash:watchlist";
 /** 默认自选: 沪硅产业 / 沪电股份 / 云天化 / 立讯精密 */
@@ -25,10 +26,11 @@ function load(): string[] {
 
 /** 自选股行: 报价取自统一报价中心(名称/价格/额/换), memo 让未变化的行跳过重渲染 */
 const WatchRow = memo(function WatchRow({
-  code, onRemoveCode,
+  code, onRemoveCode, onAnalyze,
 }: {
   code: string;
   onRemoveCode: (code: string) => void;
+  onAnalyze: (code: string, name: string) => void;
 }) {
   const q = useQuote(code);
   return (
@@ -40,6 +42,7 @@ const WatchRow = memo(function WatchRow({
       spark
       boards
       flow
+      onClick={() => onAnalyze(code, q?.name || code)}
       onRemove={() => onRemoveCode(code)}
     />
   );
@@ -49,6 +52,7 @@ const WatchRow = memo(function WatchRow({
 export function WatchlistPanel({ className = "", ...zoomProps }: { className?: string } & PanelZoomProps) {
   const [codes, setCodes] = useState<string[]>(load);
   const [invalid, setInvalid] = useState(false);
+  const [analysis, setAnalysis] = useState<{ code: string; name: string } | null>(null);
   // 托管模式(登录态)标志 + 服务端首屏加载完成标志(避免初始覆盖用户本地自选)
   const [hosted, setHosted] = useState<boolean | null>(() => hostingToken() ? null : false);
   const suggestRef = useRef<HTMLDivElement>(null);
@@ -128,7 +132,7 @@ export function WatchlistPanel({ className = "", ...zoomProps }: { className?: s
       title="自选股"
       icon={<Star size={14} />}
       accent="#fbbf24"
-      right={<span className="text-meta text-db-muted">{codes.length}只 · 5s</span>}
+      right={<div className="flex items-center gap-1"><button onClick={() => codes[0] && setAnalysis({ code: codes[0], name: codes[0] })} disabled={codes.length === 0} className="rounded px-1 text-caption text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-40">AI分析</button><span className="text-meta text-db-muted">{codes.length}只 · 5s</span></div>}
     >
       <div className="flex h-full min-h-0 flex-col">
         {/* 添加 */}
@@ -191,13 +195,15 @@ export function WatchlistPanel({ className = "", ...zoomProps }: { className?: s
         {/* 列表 */}
         <div className="min-h-0 flex-1 overflow-y-auto p-1">
           {codes.map((code) => (
-            <WatchRow key={code} code={code} onRemoveCode={removeCode} />
+            <WatchRow key={code} code={code} onRemoveCode={removeCode} onAnalyze={(selectedCode, name) => setAnalysis({ code: selectedCode, name })} />
           ))}
           {codes.length === 0 && (
             <div className="p-4 text-center text-meta text-db-faint">列表为空,输入代码/名称/拼音添加自选股</div>
           )}
         </div>
       </div>
+      {analysis && <StockAiAnalysis code={analysis.code} name={analysis.name} onClose={() => setAnalysis(null)} />}
     </Panel>
   );
 }
+
