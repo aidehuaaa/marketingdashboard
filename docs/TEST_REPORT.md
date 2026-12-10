@@ -27,8 +27,15 @@ A/B 通过不代表 C 通过。上游接口访问还会受到 Cloudflare 出口�
 | 新浪期货 | FAIL | 当前浏览器环境返回 `Forbidden` |
 | CNBC/财政部美债 | FAIL | 当前浏览器环境连接关闭 |
 | Wrangler 本地 | BLOCKED | `npx --yes wrangler --version` 等待下载超过 90 秒后停止，未得到版本或启动结果 |
-| Cloudflare 线上 | 待确认 | 需要 Pages 项目部署后执行 |
+| Cloudflare 线上 | PASS | `https://marketingdashboard-c9s.pages.dev/`；生产分支 `cloudflare-free`，部署提交 `ec1ec2b` |
+
+线上真实验证（2026-12-10）：
+
+- `/api/health`：HTTP 200，`status=up`，`upstreamErrors=0`，`errors=0`
+- `/api/quotes`、`/api/minute`、`/api/boards`、`/api/rank`、`/api/moneyflow`、`/api/news`、`/api/futures`、`/api/treasuries`：全部 HTTP 200 且 `ok=true`
+- `/api/board-flow`、`/api/board-moneyflow`、`/api/stock-flow`、`/api/stock-flows`：全部 HTTP 200 且 `ok=true`
+- Pages 项目：`marketingdashboard`，域名 `marketingdashboard-c9s.pages.dev`
 
 ## 不可用数据源处理
 
-接口失败时返回错误并在前端保留已有有效数据；不使用模拟行情。美债接口若在 Wrangler 和线上仍不可达，则关闭美债实时面板，并在交付说明中标记原因。
+接口失败时返回错误并在前端保留已有有效数据；不使用模拟行情。新浪期货与 CNBC/财政部接口在本地浏览器验证中受限，但 Cloudflare 线上 `/api/futures` 与 `/api/treasuries` 已真实返回数据。

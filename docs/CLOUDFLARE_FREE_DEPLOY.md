@@ -52,6 +52,12 @@ Cloudflare 免费额度达到上限时，API 可以暂时不可用；本项目�
 
 ## 线上验证
 
+本项目已完成一次线上部署：
+
+- Pages 项目：`marketingdashboard`
+- 生产分支：`cloudflare-free`
+- 线上地址：`https://marketingdashboard-c9s.pages.dev/`
+
 部署成功后，使用 Pages 域名逐个检查：
 
 ```powershell
