@@ -225,7 +225,8 @@ export function WatchlistPanel({ className = "", ...zoomProps }: { className?: s
           )}
         </div>
       </div>
-      {detail && <StockDetailModal code={detail.code} name={detail.name} onClose={() => setDetail(null)} onAi={() => { setDetail(null); setAnalysis(detail); }} />}\n      {analysis && <StockAiAnalysis code={analysis.code} name={analysis.name} onClose={() => setAnalysis(null)} />}
+      {detail && <StockDetailModal code={detail.code} name={detail.name} onClose={() => setDetail(null)} onAi={() => { setDetail(null); setAnalysis(detail); }} />}
+      {analysis && <StockAiAnalysis code={analysis.code} name={analysis.name} onClose={() => setAnalysis(null)} />}
     </Panel>
   );
 }
