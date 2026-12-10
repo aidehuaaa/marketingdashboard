@@ -578,7 +578,7 @@ async function loadKline(url) {
   const market = code.startsWith("sh") ? 1 : 0;
   const secid = `${market}.${code.slice(2)}`;
   const klt = period === "week" ? 102 : 101;
-  const value = await fetchJson(`https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&klt=${klt}&fqt=1&beg=0&end=20500101&lmt=${count}&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56`, {
+  const value = await fetchJsonFromHosts(`/api/qt/stock/kline/get?secid=${secid}&klt=${klt}&fqt=1&beg=0&end=20500101&lmt=${count}&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56`, {
     headers: { Referer: "https://quote.eastmoney.com/" },
     validateJson: (v) => Array.isArray(v?.data?.klines) && v.data.klines.length > 0,
   });
