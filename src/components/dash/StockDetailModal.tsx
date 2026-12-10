@@ -1,7 +1,9 @@
+/* eslint-disable react-hooks/set-state-in-effect -- legacy component retained for backward compatibility */
 import { useEffect, useMemo, useState } from "react";
 import { Activity, BarChart3, CalendarDays, Loader2, Sparkles, X } from "lucide-react";
 import { api, type KlineBar, type MinuteData, type NewsItem, type Quote, type StockFlow } from "@/lib/api";
 import { fmtPct, fmtPrice, fmtYuan } from "@/lib/format";
+import { StockDetailModal as ProfessionalStockDetailModal } from "./StockDetailModalPro";
 
 type DetailTab = "minute" | "day" | "week";
 
@@ -69,7 +71,7 @@ function Stat({ label, value, tone = "text-db-secondary" }: { label: string; val
   return <div className="rounded border border-db-border/40 bg-db-subtle/20 px-2 py-1.5"><div className="text-micro text-db-faint">{label}</div><div className={"mt-0.5 text-body " + tone}>{value}</div></div>;
 }
 
-export function StockDetailModal({ code, name, onClose, onAi }: { code: string; name: string; onClose: () => void; onAi: () => void }) {
+export function LegacyStockDetailModal({ code, name, onClose, onAi }: { code: string; name: string; onClose: () => void; onAi: () => void }) {
   const [tab, setTab] = useState<DetailTab>("minute");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [minute, setMinute] = useState<MinuteData | null>(null);
@@ -162,3 +164,6 @@ export function StockDetailModal({ code, name, onClose, onAi }: { code: string; 
     </div>
   );
 }
+
+export const StockDetailModal = ProfessionalStockDetailModal;
+
