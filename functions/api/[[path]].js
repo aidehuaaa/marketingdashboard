@@ -21,6 +21,7 @@ const TTL = Object.freeze({
   "stock-search": 10,
   treasuries: 300,
 });
+const STALE_TTL = 24 * 60 * 60;
 
 const state = globalThis.__marketingDashboardState || (globalThis.__marketingDashboardState = {
   started: Date.now(),
@@ -68,11 +69,35 @@ function jsonResponse(body, status = 200, extra = {}) {
   });
 }
 
-function okResponse(data, ttl, cacheHit = false) {
-  return jsonResponse({ ok: true, data, ts: Date.now() }, 200, {
+function okResponse(data, ttl, cacheHit = false, meta = {}) {
+  return jsonResponse({
+    ok: true,
+    data,
+    ts: Date.now(),
+    stale: !!meta.stale,
+    asof: meta.asof ?? null,
+    source: meta.source ?? null,
+    ...(meta.partial ? { partial: true } : {}),
+  }, 200, {
     "Cache-Control": `public, max-age=0, s-maxage=${ttl}`,
     "X-Cache": cacheHit ? "HIT" : "MISS",
+    "X-Data-Stale": meta.stale ? "1" : "0",
+    "X-Data-Source": meta.source || "multi-source",
   });
+}
+
+function staleCacheKey(key) {
+  return `${key}${key.includes("?") ? "&" : "?"}__stale=1`;
+}
+
+async function readCachedPayload(cache, key) {
+  if (!cache) return null;
+  try {
+    const hit = await cache.match(new Request(key, { method: "GET" }));
+    if (!hit) return null;
+    const payload = await hit.json();
+    return payload?.ok && Object.prototype.hasOwnProperty.call(payload, "data") ? payload : null;
+  } catch { return null; }
 }
 
 function failResponse(status, error = "upstream error") {
@@ -153,46 +178,68 @@ async function fetchJsonFromHosts(path, options = {}) {
 
 function cacheKey(request) { return request.url; }
 
-async function getCachedData(request, ttl, loader) {
+async function getCachedData(request, ttl, loader, source = "multi-source") {
   const key = cacheKey(request);
   const edgeCache = globalThis.caches?.default;
-  if (edgeCache) {
-    const hit = await edgeCache.match(new Request(key, { method: "GET" }));
-    if (hit) {
-      try {
-        const payload = await hit.json();
-        if (payload?.ok && Object.prototype.hasOwnProperty.call(payload, "data")) {
-          state.cacheHits++;
-          return { data: payload.data, hit: true };
-        }
-      } catch { /* invalid cache entry: treat as a miss */ }
-    }
+  const freshPayload = await readCachedPayload(edgeCache, key);
+  if (freshPayload) {
+    state.cacheHits++;
+    return {
+      data: freshPayload.data,
+      hit: true,
+      stale: !!freshPayload.stale,
+      asof: freshPayload.asof ?? null,
+      source: freshPayload.source || source,
+    };
   }
   const local = state.memoryCache.get(key);
   if (local && local.expiresAt > Date.now()) {
     state.cacheHits++;
-    return { data: local.data, hit: true };
+    return { data: local.data, hit: true, stale: false, asof: local.asof, source: local.source || source };
   }
   state.cacheMisses++;
   const pending = state.inflight.get(key);
-  if (pending) return { data: await pending, hit: false, coalesced: true };
+  if (pending) {
+    const result = await pending;
+    return { ...result, hit: false, coalesced: true };
+  }
 
   const promise = (async () => {
     const data = await loader();
-    const stored = okResponse(data, ttl, false);
+    const asof = Date.now();
+    const meta = { stale: false, asof, source };
+    const stored = okResponse(data, ttl, false, meta);
     if (edgeCache) {
-      try { await edgeCache.put(new Request(key, { method: "GET" }), stored.clone()); } catch { /* Cache API is best effort */ }
+      try {
+        await edgeCache.put(new Request(key, { method: "GET" }), stored.clone());
+        await edgeCache.put(new Request(staleCacheKey(key), { method: "GET" }), jsonResponse({ ok: true, data, ts: asof, ...meta }, 200, {
+          "Cache-Control": `public, max-age=0, s-maxage=${STALE_TTL}`,
+          "X-Data-Source": source,
+        }));
+      } catch { /* Cache API is best effort */ }
     }
-    state.memoryCache.set(key, { data, expiresAt: Date.now() + ttl * 1000 });
+    state.memoryCache.set(key, { data, asof, source, expiresAt: Date.now() + ttl * 1000 });
     if (state.memoryCache.size > 256) {
       const oldest = state.memoryCache.keys().next().value;
       if (oldest) state.memoryCache.delete(oldest);
     }
-    return data;
+    return { data, stale: false, asof, source };
   })();
   state.inflight.set(key, promise);
   try {
-    return { data: await promise, hit: false };
+    return { ...(await promise), hit: false };
+  } catch (error) {
+    const memoryLastGood = state.memoryCache.get(key);
+    if (memoryLastGood?.data !== undefined) {
+      state.cacheHits++;
+      return { data: memoryLastGood.data, stale: true, asof: memoryLastGood.asof ?? null, source: "last-good", hit: true };
+    }
+    const edgeLastGood = await readCachedPayload(edgeCache, staleCacheKey(key));
+    if (edgeLastGood) {
+      state.cacheHits++;
+      return { data: edgeLastGood.data, stale: true, asof: edgeLastGood.asof ?? edgeLastGood.ts ?? null, source: "last-good", hit: true };
+    }
+    throw error;
   } finally {
     if (state.inflight.get(key) === promise) state.inflight.delete(key);
   }
@@ -221,20 +268,65 @@ function parseTencentQuoteLine(line) {
   };
 }
 
+function parseSinaQuoteLine(line) {
+  const match = line.match(/hq_str_([A-Za-z0-9_]+)="([^"]*)"/);
+  if (!match) return null;
+  const fields = match[2].split(",");
+  const price = num(fields[3]);
+  const prev = num(fields[2]);
+  if (price <= 0 && prev <= 0) return null;
+  return {
+    symbol: match[1].toLowerCase(),
+    name: fields[0] || match[1],
+    price,
+    prev,
+    open: num(fields[1]),
+    high: num(fields[4]),
+    low: num(fields[5]),
+    change: changeOf(price, prev),
+    pct: pctOf(price, prev),
+    amount: num(fields[9]),
+    turnover: 0,
+    time: `${fields[30] || ""} ${fields[31] || ""}`.trim(),
+  };
+}
+
+async function loadSinaQuotes(codes) {
+  const supported = codes.filter((code) => /^(sh|sz|bj)\d{6}$/i.test(code));
+  if (!supported.length) return {};
+  const text = await fetchText(`https://hq.sinajs.cn/list=${supported.join(",")}`, {
+    encoding: "gbk",
+    headers: { Referer: "https://finance.sina.com.cn/" },
+  });
+  const out = Object.create(null);
+  for (const line of text.split(";")) {
+    const item = parseSinaQuoteLine(line.trim());
+    if (item) out[item.symbol] = item;
+  }
+  if (!Object.keys(out).length) throw new Error("sina quotes unavailable");
+  return out;
+}
+
 async function loadQuotes(url) {
   const codes = parseCsv(url.searchParams.get("codes"));
   if (!codes.length) throw Object.assign(new Error("codes required"), { status: 400 });
   const valid = [...new Set(codes.filter(validQuoteCode))].slice(0, 300);
   if (!valid.length) throw Object.assign(new Error("invalid codes"), { status: 400 });
   const out = Object.create(null);
-  for (let i = 0; i < valid.length; i += 60) {
-    const chunk = valid.slice(i, i + 60);
-    const text = await fetchText(`https://qt.gtimg.cn/q=${encodeURIComponent(chunk.join(","))}`, { encoding: "gbk" });
-    for (const line of text.split(";")) {
-      const item = parseTencentQuoteLine(line.trim());
-      if (item) out[item.symbol] = item;
+  try {
+    for (let i = 0; i < valid.length; i += 60) {
+      const chunk = valid.slice(i, i + 60);
+      const text = await fetchText(`https://qt.gtimg.cn/q=${encodeURIComponent(chunk.join(","))}`, { encoding: "gbk" });
+      for (const line of text.split(";")) {
+        const item = parseTencentQuoteLine(line.trim());
+        if (item) out[item.symbol.toLowerCase()] = item;
+      }
     }
-  }
+  } catch { /* 腾讯异常时继续新浪 */ }
+  try {
+    const missing = valid.filter((code) => !out[code.toLowerCase()]);
+    if (missing.length) Object.assign(out, await loadSinaQuotes(missing));
+  } catch { /* 两个报价源都不可用时交给最近成功快照 */ }
   if (valid.includes("usVIX")) {
     try {
       const text = await fetchText("https://hq.sinajs.cn/list=hf_VX", { headers: { Referer: "https://finance.sina.com.cn/futures/" } });
@@ -261,10 +353,28 @@ function parseTencentMinute(value, code) {
   return { code, prec, points };
 }
 
+async function loadEastmoneyMinute(code) {
+  const market = code.startsWith("sh") ? 1 : 0;
+  const secid = `${market}.${code.slice(2)}`;
+  const value = await fetchJsonFromHosts(`/api/qt/stock/trends2/get?secid=${secid}&fields1=f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f116&iscr=0&ndays=1&forcect=1`, {
+    headers: { Referer: "https://quote.eastmoney.com/" },
+    validateJson: (v) => Array.isArray(v?.data?.trends) && v.data.trends.length > 0,
+  });
+  const points = value.data.trends.map((row) => {
+    const fields = String(row).split(",");
+    return { t: String(fields[0] || "").slice(11, 16).replace(":", ""), p: num(fields[1]) };
+  }).filter((point) => point.t && point.p > 0);
+  if (points.length < 2) throw new Error("eastmoney minute data empty");
+  return { code, prec: num(value.data.prePrice), points, source: "eastmoney" };
+}
+
 async function loadMinute(code) {
   if (!validQuoteCode(code)) throw Object.assign(new Error("invalid code"), { status: 400 });
   if (code.toLowerCase().startsWith("wh")) {
-    const value = await fetchJson("https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=133.USDCNH&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56&klt=1&fqt=1&beg=0&end=20500101&lmt=240", { headers: { Referer: "https://quote.eastmoney.com/" } });
+    const value = await fetchJsonFromHosts("/api/qt/stock/kline/get?secid=133.USDCNH&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56&klt=1&fqt=1&beg=0&end=20500101&lmt=240", {
+      headers: { Referer: "https://quote.eastmoney.com/" },
+      validateJson: (v) => Array.isArray(v?.data?.klines) && v.data.klines.length > 0,
+    });
     const points = (value?.data?.klines || []).map((row) => {
       const fields = String(row).split(",");
       return { t: fields[0]?.slice(11, 16).replace(":", ""), p: num(fields[2]) };
@@ -275,7 +385,12 @@ async function loadMinute(code) {
   const endpoint = code.toLowerCase().startsWith("us")
     ? `https://web.ifzq.gtimg.cn/appstock/app/usMinute/query?code=${encodeURIComponent(code)}`
     : `https://ifzq.gtimg.cn/appstock/app/minute/query?code=${encodeURIComponent(code)}`;
-  return parseTencentMinute(await fetchJson(endpoint), code);
+  try {
+    return parseTencentMinute(await fetchJson(endpoint), code);
+  } catch (error) {
+    if (/^(sh|sz|bj)\d{6}$/.test(code)) return loadEastmoneyMinute(code);
+    throw error;
+  }
 }
 
 async function loadBatchMinute(url, context) {
@@ -629,28 +744,28 @@ function healthData() {
 }
 
 const handlers = {
-  "/api/quotes": { ttl: TTL.quotes, load: loadQuotes },
-  "/api/minute": { ttl: TTL.minute, load: async (url) => loadMinute(url.searchParams.get("code") || "sh000001") },
-  "/api/kline": { ttl: TTL.kline, load: loadKline },
-  "/api/batch-minute": { ttl: TTL["batch-minute"], load: loadBatchMinute },
-  "/api/boards": { ttl: TTL.boards, load: loadBoards },
-  "/api/board-stocks": { ttl: TTL["board-stocks"], load: loadBoardStocks },
-  "/api/futures": { ttl: TTL.futures, load: loadFutures },
-  "/api/rank": { ttl: TTL.rank, load: loadRank },
-  "/api/moneyflow": { ttl: TTL.moneyflow, load: loadMoneyflow },
-  "/api/board-flow": { ttl: TTL["board-flow"], load: loadBoardFlow },
-  "/api/board-moneyflow": { ttl: TTL["board-moneyflow"], load: loadBoardMoneyflow },
-  "/api/stock-flows": { ttl: TTL["stock-flows"], load: loadStockFlows },
-  "/api/stock-flow": { ttl: TTL["stock-flow"], load: async (url) => {
+  "/api/quotes": { ttl: TTL.quotes, source: "tencent/sina", load: loadQuotes },
+  "/api/minute": { ttl: TTL.minute, source: "tencent/eastmoney", load: async (url) => loadMinute(url.searchParams.get("code") || "sh000001") },
+  "/api/kline": { ttl: TTL.kline, source: "eastmoney-multi-host", load: loadKline },
+  "/api/batch-minute": { ttl: TTL["batch-minute"], source: "tencent/eastmoney", load: loadBatchMinute },
+  "/api/boards": { ttl: TTL.boards, source: "tencent/last-good", load: loadBoards },
+  "/api/board-stocks": { ttl: TTL["board-stocks"], source: "tencent/eastmoney/last-good", load: loadBoardStocks },
+  "/api/futures": { ttl: TTL.futures, source: "tencent/sina/binance/okx", load: loadFutures },
+  "/api/rank": { ttl: TTL.rank, source: "sina/tencent", load: loadRank },
+  "/api/moneyflow": { ttl: TTL.moneyflow, source: "eastmoney/sina", load: loadMoneyflow },
+  "/api/board-flow": { ttl: TTL["board-flow"], source: "tencent-hy/last-good", load: loadBoardFlow },
+  "/api/board-moneyflow": { ttl: TTL["board-moneyflow"], source: "eastmoney/tencent/last-good", load: loadBoardMoneyflow },
+  "/api/stock-flows": { ttl: TTL["stock-flows"], source: "eastmoney/sina/last-good", load: loadStockFlows },
+  "/api/stock-flow": { ttl: TTL["stock-flow"], source: "eastmoney/sina/last-good", load: async (url) => {
     const codesUrl = new URL(url);
     codesUrl.searchParams.set("codes", url.searchParams.get("code") || "");
     const rows = await loadStockFlows(codesUrl);
     if (!rows.length) throw new Error("stock-flow unavailable");
     return rows[0];
   } },
-  "/api/news": { ttl: TTL.news, load: loadNews },
-  "/api/stock-search": { ttl: TTL["stock-search"], load: loadStockSearch },
-  "/api/treasuries": { ttl: TTL.treasuries, load: loadTreasuries },
+  "/api/news": { ttl: TTL.news, source: "sina/wscn/last-good", load: loadNews },
+  "/api/stock-search": { ttl: TTL["stock-search"], source: "sina/eastmoney", load: loadStockSearch },
+  "/api/treasuries": { ttl: TTL.treasuries, source: "cnbc/last-good", load: loadTreasuries },
 };
 
 export async function onRequest(context) {
@@ -668,8 +783,8 @@ export async function onRequest(context) {
   const route = handlers[url.pathname];
   if (!route) return jsonResponse({ ok: false, error: "not found" }, 404, { ...cors, "Cache-Control": "no-store" });
   try {
-    const result = await getCachedData(request, route.ttl, () => route.load(url, context));
-    const response = okResponse(result.data, route.ttl, result.hit);
+    const result = await getCachedData(request, route.ttl, () => route.load(url, context), route.source);
+    const response = okResponse(result.data, route.ttl, result.hit, result);
     Object.entries(cors).forEach(([key, value]) => response.headers.set(key, value));
     return response;
   } catch (error) {
