@@ -185,6 +185,22 @@ export interface MinuteData {
   time?: string;
 }
 
+/** 股票历史 K 线(归一化) */
+export interface KlineBar {
+  t: string;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  v: number;
+}
+
+export interface StockKline {
+  code: string;
+  period: "day" | "week";
+  points: KlineBar[];
+}
+
 /** 期货日线K线(归一化) */
 export interface DailyBar {
   t: string; // "2026-07-23"
@@ -556,6 +572,8 @@ export const api = {
     withFallback(() => get<Record<string, Quote>>(`/api/quotes?codes=${codes.join(",")}`), () => directQuotes(codes)),
   minute: (code: string) =>
     withFallback(() => get<MinuteData>(`/api/minute?code=${code}`), () => directMinute(code)),
+  kline: (code: string, period: "day" | "week" = "day") =>
+    get<StockKline>(`/api/kline?code=${encodeURIComponent(code)}&period=${period}`),
   /** 批量分钟线: N 个 code → 1 次 HTTP 往返(内部仍各自缓存), 上限 30 个 */
   batchMinute: (codes: string[]) =>
     get<Record<string, MinuteData | null>>(`/api/batch-minute?codes=${codes.slice(0, 30).join(",")}`),
