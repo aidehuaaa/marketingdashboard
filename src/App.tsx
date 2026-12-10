@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Navigate, Routes, Route } from "react-router";
 import { TickerTape, type TapeItem } from "@/components/dash/TickerTape";
 import { DashboardHeader } from "@/components/dash/DashboardHeader";
@@ -14,6 +14,8 @@ import { BoardFlowPanel } from "@/components/dash/BoardFlowPanel";
 import { NewsPanel } from "@/components/dash/NewsPanel";
 import { ChainPanel } from "@/components/dash/ChainPanel";
 import { WatchlistPanel } from "@/components/dash/WatchlistPanel";
+import { StockAiAnalysis } from "@/components/dash/StockAiAnalysis";
+import { StockDetailModal } from "@/components/dash/StockDetailModal";
 import { useSharedPolling } from "@/hooks/useSharedPolling";
 import { useQuotes } from "@/lib/market";
 import { useFullscreen } from "@/hooks/useFullscreen";
@@ -85,6 +87,41 @@ const PANEL_ROWS: PanelRowDef[] = [
   },
 ];
 
+function StockDetailLayer() {
+  const [detail, setDetail] = useState<{ code: string; name: string } | null>(null);
+  const [analysis, setAnalysis] = useState<{ code: string; name: string } | null>(null);
+
+  useEffect(() => {
+    const handleOpen = (event: Event) => {
+      const next = (event as CustomEvent<{ code?: string; name?: string }>).detail;
+      if (!next?.code) return;
+      setDetail({ code: next.code, name: next.name || next.code });
+    };
+    window.addEventListener("stock-detail-open", handleOpen);
+    return () => window.removeEventListener("stock-detail-open", handleOpen);
+  }, []);
+
+  return (
+    <>
+      {detail && (
+        <StockDetailModal
+          code={detail.code}
+          name={detail.name}
+          onClose={() => setDetail(null)}
+          onAi={() => { setAnalysis(detail); setDetail(null); }}
+        />
+      )}
+      {analysis && (
+        <StockAiAnalysis
+          code={analysis.code}
+          name={analysis.name}
+          onClose={() => setAnalysis(null)}
+        />
+      )}
+    </>
+  );
+}
+
 function Dashboard() {
   const { isFullscreen, toggle } = useFullscreen();
   return (
@@ -105,6 +142,7 @@ function Dashboard() {
       <Tape />
       <StarHint githubUrl="https://github.com/theBigGavin/marketingdashboard" />
       <DashboardLayout rows={PANEL_ROWS} />
+      <StockDetailLayer />
     </div>
   );
 }
