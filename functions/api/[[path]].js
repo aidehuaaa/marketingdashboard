@@ -198,10 +198,29 @@ async function getCachedData(request, ttl, loader, source = "multi-source") {
     return { data: local.data, hit: true, stale: false, asof: local.asof, source: local.source || source };
   }
   state.cacheMisses++;
+  const lastGood = async () => {
+    const memoryLastGood = state.memoryCache.get(key);
+    if (memoryLastGood?.data !== undefined) {
+      state.cacheHits++;
+      return { data: memoryLastGood.data, stale: true, asof: memoryLastGood.asof ?? null, source: "last-good", hit: true };
+    }
+    const edgeLastGood = await readCachedPayload(edgeCache, staleCacheKey(key));
+    if (edgeLastGood) {
+      state.cacheHits++;
+      return { data: edgeLastGood.data, stale: true, asof: edgeLastGood.asof ?? edgeLastGood.ts ?? null, source: "last-good", hit: true };
+    }
+    return null;
+  };
   const pending = state.inflight.get(key);
   if (pending) {
-    const result = await pending;
-    return { ...result, hit: false, coalesced: true };
+    try {
+      const result = await pending;
+      return { ...result, hit: false, coalesced: true };
+    } catch (error) {
+      const fallback = await lastGood();
+      if (fallback) return fallback;
+      throw error;
+    }
   }
 
   const promise = (async () => {
@@ -229,16 +248,8 @@ async function getCachedData(request, ttl, loader, source = "multi-source") {
   try {
     return { ...(await promise), hit: false };
   } catch (error) {
-    const memoryLastGood = state.memoryCache.get(key);
-    if (memoryLastGood?.data !== undefined) {
-      state.cacheHits++;
-      return { data: memoryLastGood.data, stale: true, asof: memoryLastGood.asof ?? null, source: "last-good", hit: true };
-    }
-    const edgeLastGood = await readCachedPayload(edgeCache, staleCacheKey(key));
-    if (edgeLastGood) {
-      state.cacheHits++;
-      return { data: edgeLastGood.data, stale: true, asof: edgeLastGood.asof ?? edgeLastGood.ts ?? null, source: "last-good", hit: true };
-    }
+    const fallback = await lastGood();
+    if (fallback) return fallback;
     throw error;
   } finally {
     if (state.inflight.get(key) === promise) state.inflight.delete(key);
