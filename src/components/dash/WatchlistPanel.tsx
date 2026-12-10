@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { Star } from "lucide-react";
+import { Sparkles, Star } from "lucide-react";
 import { Panel, type PanelZoomProps } from "./Panel";
 import { QuoteRow } from "./QuoteRow";
 import { useQuote } from "@/lib/market";
@@ -13,6 +13,7 @@ import {
 } from "@/lib/hosting";
 import { useStockSearch } from "@/hooks/useStockSearch";
 import { StockAiAnalysis } from "./StockAiAnalysis";
+import { StockDetailModal } from "./StockDetailModal";
 
 const LS_KEY = "dash:watchlist";
 /** 默认自选: 沪硅产业 / 沪电股份 / 云天化 / 立讯精密 */
@@ -26,25 +27,46 @@ function load(): string[] {
 
 /** 自选股行: 报价取自统一报价中心(名称/价格/额/换), memo 让未变化的行跳过重渲染 */
 const WatchRow = memo(function WatchRow({
-  code, onRemoveCode, onAnalyze,
+  code, onRemoveCode, onAnalyze, onDetail,
 }: {
   code: string;
   onRemoveCode: (code: string) => void;
   onAnalyze: (code: string, name: string) => void;
+  onDetail: (code: string, name: string) => void;
 }) {
   const q = useQuote(code);
+  const name = q?.name || code;
+  const openOnMobile = () => {
+    if (window.matchMedia("(pointer: coarse)").matches) onDetail(code, name);
+  };
   return (
-    <QuoteRow
-      code={code}
-      name={q?.name || code}
-      amount={q?.amount && q.amount > 0 ? fmtWan(q.amount) : undefined}
-      turnover={fmtTurnover(q?.turnover)}
-      spark
-      boards
-      flow
-      onClick={() => onAnalyze(code, q?.name || code)}
-      onRemove={() => onRemoveCode(code)}
-    />
+    <div
+      className="relative"
+      onClick={openOnMobile}
+      onDoubleClick={() => onDetail(code, name)}
+      title="双击查看个股详情"
+    >
+      <QuoteRow
+        code={code}
+        name={name}
+        amount={q?.amount && q.amount > 0 ? fmtWan(q.amount) : undefined}
+        turnover={fmtTurnover(q?.turnover)}
+        spark
+        boards
+        flow
+        className="pr-8"
+        onRemove={() => onRemoveCode(code)}
+      />
+      <button
+        type="button"
+        aria-label={"AI分析 " + name}
+        title="AI分析"
+        onClick={(event) => { event.stopPropagation(); onAnalyze(code, name); }}
+        className="absolute right-1 top-1/2 z-10 -translate-y-1/2 rounded p-1 text-cyan-300 opacity-70 transition hover:bg-cyan-500/15 hover:opacity-100"
+      >
+        <Sparkles size={15} />
+      </button>
+    </div>
   );
 });
 
@@ -53,6 +75,7 @@ export function WatchlistPanel({ className = "", ...zoomProps }: { className?: s
   const [codes, setCodes] = useState<string[]>(load);
   const [invalid, setInvalid] = useState(false);
   const [analysis, setAnalysis] = useState<{ code: string; name: string } | null>(null);
+  const [detail, setDetail] = useState<{ code: string; name: string } | null>(null);
   // 托管模式(登录态)标志 + 服务端首屏加载完成标志(避免初始覆盖用户本地自选)
   const [hosted, setHosted] = useState<boolean | null>(() => hostingToken() ? null : false);
   const suggestRef = useRef<HTMLDivElement>(null);
@@ -132,7 +155,7 @@ export function WatchlistPanel({ className = "", ...zoomProps }: { className?: s
       title="自选股"
       icon={<Star size={14} />}
       accent="#fbbf24"
-      right={<div className="flex items-center gap-1"><button onClick={() => codes[0] && setAnalysis({ code: codes[0], name: codes[0] })} disabled={codes.length === 0} className="rounded px-1 text-caption text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-40">AI分析</button><span className="text-meta text-db-muted">{codes.length}只 · 5s</span></div>}
+      right={<span className="text-meta text-db-muted">{codes.length}只 · 双击详情</span>}
     >
       <div className="flex h-full min-h-0 flex-col">
         {/* 添加 */}
@@ -195,14 +218,14 @@ export function WatchlistPanel({ className = "", ...zoomProps }: { className?: s
         {/* 列表 */}
         <div className="min-h-0 flex-1 overflow-y-auto p-1">
           {codes.map((code) => (
-            <WatchRow key={code} code={code} onRemoveCode={removeCode} onAnalyze={(selectedCode, name) => setAnalysis({ code: selectedCode, name })} />
+            <WatchRow key={code} code={code} onRemoveCode={removeCode} onAnalyze={(selectedCode, name) => setAnalysis({ code: selectedCode, name })} onDetail={(selectedCode, name) => setDetail({ code: selectedCode, name })} />
           ))}
           {codes.length === 0 && (
             <div className="p-4 text-center text-meta text-db-faint">列表为空,输入代码/名称/拼音添加自选股</div>
           )}
         </div>
       </div>
-      {analysis && <StockAiAnalysis code={analysis.code} name={analysis.name} onClose={() => setAnalysis(null)} />}
+      {detail && <StockDetailModal code={detail.code} name={detail.name} onClose={() => setDetail(null)} onAi={() => { setDetail(null); setAnalysis(detail); }} />}\n      {analysis && <StockAiAnalysis code={analysis.code} name={analysis.name} onClose={() => setAnalysis(null)} />}
     </Panel>
   );
 }
